@@ -32,6 +32,19 @@ class DataQualityService
 
     private const NO_MAJOR_ID = 1;
 
+    /** Level order of the sections: ECP, Elementary, Middle, High School. */
+    private const SECTION_ORDER = [1 => 1, 2 => 2, 3 => 3, 4 => 4];
+
+    /**
+     * Registrations per student record: [student db id => [start year => [section_id, label]]].
+     *
+     * @var array<int, array<int, array{0: int, 1: string}>>
+     */
+    private array $spans = [];
+
+    /** Records of the same child at another level, per student db id (shown, not reported). */
+    private array $linked = [];
+
     /**
      * @return array{students: array, issues: array, ignored: array, summary: array}
      */
@@ -41,6 +54,8 @@ class DataQualityService
         $referenceDate = $this->referenceDate($schoolYear);
 
         $students = $this->activeStudents($schoolYearId);
+        $this->loadRegistrationSpans();
+        $this->linked = [];
         $nikOwners = $this->ownersBy('nik');
         $nisnOwners = $this->ownersBy('nisn');
         $twins = $this->sameNameAndBirthDate();
@@ -92,6 +107,8 @@ class DataQualityService
             'school_year' => $schoolYear,
             'total_students' => $students->count(),
             'students_with_issues' => collect($open)->pluck('student_id')->unique()->count(),
+            // Students of this year who already have a record for the next level.
+            'next_level_records' => $students->filter(fn ($s) => !empty($this->linked[$s->id]))->count(),
             'summary' => $summary,
             'students' => $students
                 ->filter(fn ($s) => $withIssues->has($s->id))
@@ -156,7 +173,7 @@ class DataQualityService
                 'A NIK has exactly 16 digits; this one has ' . strlen($nik) . '. Check it against the family card (KK).',
                 $nik, ['nik']);
         } elseif ($nik !== '') {
-            $others = array_values(array_filter($nikOwners[$nik] ?? [], fn ($o) => $o['id'] !== $s->id));
+            $others = $this->otherRecords($s->id, $nikOwners[$nik] ?? []);
             if ($others) {
                 $add('nik_duplicate', 'identity', 'error', 'NIK is used by another student',
                     'The same NIK is stored for ' . $this->names($others) . '. Every person has a different NIK; often the NIK of a sibling or a parent was copied. Check both students against their family card.',
@@ -201,7 +218,7 @@ class DataQualityService
                 $add('nisn_format', 'identity', 'error', 'NISN does not have 10 digits',
                     'A NISN has exactly 10 digits and nothing else. Check it in Dapodik.', $nisn, ['nisn']);
             } else {
-                $others = array_values(array_filter($nisnOwners[$nisn] ?? [], fn ($o) => $o['id'] !== $s->id));
+                $others = $this->otherRecords($s->id, $nisnOwners[$nisn] ?? []);
                 if ($others) {
                     $add('nisn_duplicate', 'identity', 'error', 'NISN is used by another student',
                         'The same NISN is stored for ' . $this->names($others) . '. Every student has a different NISN. Check both students in Dapodik.',
@@ -295,10 +312,14 @@ class DataQualityService
 
         // ---- Duplicates ---------------------------------------------------------------
         $twinKey = $this->twinKey($s->first_name, $s->last_name, $s->date_of_birth);
-        $others = array_values(array_filter($twins[$twinKey] ?? [], fn ($o) => $o['id'] !== $s->id));
+        $others = $this->otherRecords($s->id, $twins[$twinKey] ?? []);
         if ($twinKey && $others) {
             $add('possible_duplicate', 'duplicates', 'warning', 'Possibly registered twice',
-                'Another student record has the same name and birth date: ' . $this->names($others) . '. If it is the same child, the records have to be merged by hand; if they are different children (for example twins), mark this as correct.',
+                'Another student record has the same name and birth date: ' . $this->names($others) . '. '
+                . 'Records of a child who moved to the next level are not reported here; these records overlap in a school year or stay at the same level. '
+                . 'If the same child was registered twice in one school year, cancel the wrong registration in Registration. '
+                . 'If a returning student was registered as New instead of Old, keep both records and check with the registrar. '
+                . 'If they are different children (for example twins), mark this as correct.',
                 implode(', ', array_column($others, 'student_id')), [], ['related' => $others]);
         }
 
@@ -369,6 +390,85 @@ class DataQualityService
             });
 
         return array_filter($groups, fn ($list) => count($list) > 1);
+    }
+
+    /**
+     * Other student records that share a NIK, NISN or name and birth date with $id, except
+     * the records of the same child at another level. A child who moves to the next level
+     * (ECP -> Elementary -> Middle -> High School) is registered as New and gets a new
+     * student record, while the old one is kept; both can be active while the current
+     * school year runs. Those records are collected in $this->linked and not reported.
+     */
+    private function otherRecords(int $id, array $owners): array
+    {
+        $others = [];
+        foreach ($owners as $owner) {
+            if ($owner['id'] === $id) {
+                continue;
+            }
+            if ($this->isNextLevelRecord($id, $owner['id'])) {
+                $this->linked[$id][$owner['id']] = $owner + ['registrations' => $this->describeSpan($owner['id'])];
+                continue;
+            }
+            $others[] = $owner;
+        }
+
+        return $others;
+    }
+
+    /**
+     * True when two records are the same child at two levels: their registrations are in
+     * different school years that follow each other without overlap, and the later record
+     * is at a higher level than the earlier one.
+     */
+    private function isNextLevelRecord(int $a, int $b): bool
+    {
+        $spanA = $this->spans[$a] ?? [];
+        $spanB = $this->spans[$b] ?? [];
+        if (!$spanA || !$spanB) {
+            return false;
+        }
+
+        if (max(array_keys($spanA)) < min(array_keys($spanB))) {
+            [$earlier, $later] = [$spanA, $spanB];
+        } elseif (max(array_keys($spanB)) < min(array_keys($spanA))) {
+            [$earlier, $later] = [$spanB, $spanA];
+        } else {
+            return false;
+        }
+
+        $lastLevel = self::SECTION_ORDER[$earlier[max(array_keys($earlier))][0]] ?? 0;
+        $firstLevel = self::SECTION_ORDER[$later[min(array_keys($later))][0]] ?? 0;
+
+        return $lastLevel > 0 && $firstLevel > $lastLevel;
+    }
+
+    /** "Elementary School 2027/2028" for each registration of a record. */
+    private function describeSpan(int $id): string
+    {
+        return implode(', ', array_map(fn ($r) => $r[1], $this->spans[$id] ?? []));
+    }
+
+    /** Registrations of every student record, by first year of the school year. */
+    private function loadRegistrationSpans(): void
+    {
+        $this->spans = [];
+        DB::table('enrollments as e')
+            ->join('school_years as y', 'y.school_year_id', '=', 'e.school_year_id')
+            ->leftJoin('sections as sec', 'sec.section_id', '=', 'e.section_id')
+            ->select('e.id', 'e.section_id', 'y.year', 'sec.name as section_name')
+            ->orderBy('e.enrollment_id')
+            ->get()
+            ->each(function ($row) {
+                if (!preg_match('/^(\d{4})/', (string) $row->year, $m)) {
+                    return;
+                }
+                $this->spans[$row->id][(int) $m[1]] = [(int) $row->section_id, trim("{$row->section_name} {$row->year}")];
+            });
+
+        foreach ($this->spans as &$span) {
+            ksort($span);
+        }
     }
 
     private function twinKey($first, $last, $dob): ?string
@@ -446,6 +546,7 @@ class DataQualityService
             'grade' => $s->grade,
             'major_id' => $s->major_id,
             'major' => $s->major_name,
+            'linked' => array_values($this->linked[$s->id] ?? []),
         ];
     }
 }
