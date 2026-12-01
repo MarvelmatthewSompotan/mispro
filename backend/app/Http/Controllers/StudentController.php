@@ -60,7 +60,17 @@ class StudentController extends Controller
             $targetSchoolYearId = $request->input('school_year_id', $defaultSchoolYearId);
     
             $isStudentStatusFiltered = $request->filled('student_status');
-    
+            $isDefaultList = !$isStudentStatusFiltered && !$request->filled('enrollment_status');
+
+            // The default list shows confirmed registrations only, so a cancelled registration
+            // must not be picked as the student's latest one of the year: a student with a
+            // confirmed and a later cancelled registration in the same year (a cancelled
+            // duplicate) would disappear from the list. Status filters keep the cancelled
+            // ones, so withdrawn students can still be found.
+            $skipCancelled = fn (string $alias) => $isDefaultList
+                ? "AND NOT EXISTS (SELECT 1 FROM application_forms AS af_c WHERE af_c.enrollment_id = {$alias}.enrollment_id AND af_c.status = 'Cancelled')"
+                : '';
+
             $latestEnrollments = DB::table('enrollments as e1')
             ->select('e1.id', 'e1.enrollment_id')
             ->when(!$isStudentStatusFiltered, function ($query) use ($targetSchoolYearId) {
@@ -71,7 +81,8 @@ class StudentController extends Controller
                 FROM enrollments AS e2
                 WHERE e2.id = e1.id
                 ' . (!$isStudentStatusFiltered ? 'AND e2.school_year_id = e1.school_year_id' : '') . '
-            )');
+                ' . $skipCancelled('e2') . '
+            ) ' . $skipCancelled('e1'));
     
             $latestApplicationVersionSub = DB::table('application_form_versions AS afv')
             ->select(
@@ -260,12 +271,15 @@ class StudentController extends Controller
         $latestEnrollments = DB::table('enrollments as e1')
             ->select('e1.id', 'e1.enrollment_id')
             ->where('e1.school_year_id', $schoolYearId)
-            ->whereRaw('e1.registration_date = (
+            // A cancelled registration (for example a cancelled duplicate) does not decide
+            // the student's grade of the year.
+            ->whereRaw("e1.registration_date = (
                 SELECT MAX(e2.registration_date)
                 FROM enrollments AS e2
                 WHERE e2.id = e1.id
                 AND e2.school_year_id = e1.school_year_id
-            )');
+                AND NOT EXISTS (SELECT 1 FROM application_forms AS af_c WHERE af_c.enrollment_id = e2.enrollment_id AND af_c.status = 'Cancelled')
+            ) AND NOT EXISTS (SELECT 1 FROM application_forms AS af_c1 WHERE af_c1.enrollment_id = e1.enrollment_id AND af_c1.status = 'Cancelled')");
 
         return Student::select(
                 'students.id',
