@@ -297,6 +297,8 @@ const DataQuality = () => {
           <p className={styles.subtitle}>
             {data.students_with_issues} of {data.total_students} active students in {data.school_year} have data
             to check. A finding disappears as soon as the data is correct.
+            {data.next_level_records > 0 &&
+              ` ${data.next_level_records} students already have a record for the next level; those records are not counted as duplicates.`}
           </p>
         </div>
         <label className={styles.syPicker}>

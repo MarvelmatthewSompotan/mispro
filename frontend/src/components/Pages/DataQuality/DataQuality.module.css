@@ -645,3 +645,15 @@
     grid-template-columns: 1fr;
   }
 }
+
+.linkedBox {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border-left: 4px solid #10b981;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

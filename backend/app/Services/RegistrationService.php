@@ -266,6 +266,26 @@ class RegistrationService
                         throw new Exception('For different section, please register as New Student.', 422);
                     }
 
+                    // One confirmed registration per student, school year and semester. A
+                    // re-registration for next year made with the current school year selected
+                    // gave a student two registrations in one year (counted twice in the Logbook).
+                    $alreadyRegistered = $student->enrollments()
+                        ->where('school_year_id', $draft->school_year_id)
+                        ->where('semester_id', $draft->semester_id)
+                        ->whereHas('applicationForm', fn ($q) => $q->where('status', 'Confirmed'))
+                        ->with(['schoolYear', 'semester'])
+                        ->first();
+
+                    if ($alreadyRegistered) {
+                        $year = $alreadyRegistered->schoolYear?->year;
+                        $semester = $alreadyRegistered->semester?->number ?? $alreadyRegistered->semester_id;
+                        throw new Exception(
+                            "This student is already registered for {$year} semester {$semester} ({$alreadyRegistered->registration_id}). "
+                            . 'If this registration is meant for another school year, start the registration with that school year selected.',
+                            422
+                        );
+                    }
+
                     $latestEnrollment = $student->enrollments()
                         ->orderBy('version', 'desc')
                         ->first();

@@ -256,6 +256,23 @@ const FixIssuePopup = ({ student, issues, focusRule, majors, onClose, onFixed })
           ))}
         </ul>
 
+        {student.linked?.length > 0 && (
+          <div className={styles.linkedBox}>
+            <strong>Same student at another level</strong> (kept as history, not a duplicate):
+            {student.linked.map((r) => (
+              <div key={r.id}>
+                <button
+                  className={styles.link}
+                  onClick={() => navigate(`/students/${r.id}`, { state: { fromList: true } })}
+                >
+                  {r.name} ({r.student_id})
+                </button>
+                {r.registrations ? <span className={styles.muted}> · {r.registrations}</span> : null}
+              </div>
+            ))}
+          </div>
+        )}
+
         {suggestions.map((i) => (
           <div key={`s-${i.key}`} className={styles.suggestion}>
             Suggestion for "{i.title}":{" "}
