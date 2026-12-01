@@ -625,3 +625,9 @@ export const changeEnrollmentToTransferee = (enrollmentId) =>
     method: 'POST',
     body: JSON.stringify({}),
   });
+
+export const setEnrollmentMajor = (enrollmentId, majorId) =>
+  apiFetch(`/data-quality/enrollments/${enrollmentId}/major`, {
+    method: 'POST',
+    body: JSON.stringify({ major_id: majorId }),
+  });

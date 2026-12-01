@@ -108,6 +108,91 @@ class DataQualityController extends Controller
     }
 
     /**
+     * Sets the major of one registration (the one of the school year being checked). The
+     * profile update writes the major to the student's latest registration, which is next
+     * year's once the student has re-registered, so a major fixed there did not reach the
+     * registration the finding is about. Updates the enrollment, adds a form version with
+     * the new major and logs it.
+     */
+    public function setMajor(Request $request, $enrollmentId)
+    {
+        $validated = $request->validate([
+            'major_id' => 'required|integer|exists:majors,major_id',
+        ]);
+
+        $enrollment = Enrollment::with(['student', 'major'])->find($enrollmentId);
+        if (!$enrollment) {
+            return response()->json(['success' => false, 'message' => 'Registration not found.'], 404);
+        }
+
+        $oldMajor = $enrollment->major?->name;
+        if ((int) $enrollment->major_id === (int) $validated['major_id']) {
+            return response()->json(['success' => true, 'message' => 'The major is already set.']);
+        }
+
+        DB::beginTransaction();
+        try {
+            $enrollment->major_id = (int) $validated['major_id'];
+            $enrollment->save();
+            $this->addFormVersion($enrollment->enrollment_id, ['major_id' => (int) $validated['major_id']]);
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('Set major failed: ' . $e->getMessage(), ['enrollment_id' => $enrollmentId]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to change the major.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+
+        $newMajor = DB::table('majors')->where('major_id', $validated['major_id'])->value('name');
+
+        $this->auditTrail->log('update_student', [
+            'student_id' => $enrollment->student?->student_id,
+            'changes' => [
+                'major' => "{$oldMajor} -> {$newMajor}",
+                'registration_id' => $enrollment->registration_id,
+                'source' => 'data_quality',
+            ],
+        ]);
+
+        return response()->json(['success' => true, 'message' => "Major set to {$newMajor}."]);
+    }
+
+    /** New version of the registration's form with $changes merged into request_data. */
+    private function addFormVersion(int $enrollmentId, array $changes): void
+    {
+        $form = DB::table('application_forms')->where('enrollment_id', $enrollmentId)->first();
+        if (!$form) {
+            return;
+        }
+
+        $latest = ApplicationFormVersion::where('application_id', $form->application_id)->orderByDesc('version')->first();
+        if (!$latest) {
+            return;
+        }
+
+        $snapshot = is_array($latest->data_snapshot)
+            ? $latest->data_snapshot
+            : (json_decode((string) $latest->data_snapshot, true) ?: []);
+        foreach ($changes as $key => $value) {
+            $snapshot['request_data'][$key] = $value;
+        }
+        $snapshot['timestamp'] = now();
+        $snapshot['action'] = 'Update';
+
+        ApplicationFormVersion::create([
+            'application_id' => $form->application_id,
+            'version' => $latest->version + 1,
+            'updated_by' => auth()->user()->username ?? 'system',
+            'action' => 'update',
+            'data_snapshot' => json_encode($snapshot, JSON_PRETTY_PRINT),
+        ]);
+    }
+
+    /**
      * Changes a New registration outside the first grade (1, 7, 10) to Transferee: the
      * enrollment, and a new form version so the profile and the print show it too.
      */

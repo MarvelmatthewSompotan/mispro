@@ -4,6 +4,7 @@ import styles from "./DataQuality.module.css";
 import {
   updateStudent,
   changeEnrollmentToTransferee,
+  setEnrollmentMajor,
   fetchAuthenticatedImage,
 } from "../../../services/api";
 import placeholder from "../../../assets/user.svg";
@@ -24,7 +25,7 @@ const FIELDS = {
     options: [{ value: "Indonesia", label: "Indonesia" }, { value: "Non Indonesia", label: "Non Indonesia" }],
   },
   country: { label: "Country", type: "text" },
-  major_id: { label: "Major", type: "major" },
+  major_id: { label: "Major", type: "major", hint: "Saved on the registration of the school year shown on this page." },
   photo: { label: "Photo", type: "photo" },
 };
 
@@ -123,14 +124,23 @@ const FixIssuePopup = ({ student, issues, focusRule, majors, onClose, onFixed })
     }
     if (!validate()) return;
 
+    // The major belongs to the registration of the school year being checked, so it is
+    // saved on that registration; the other fields are student data (profile update).
     const payload = {};
-    changed.forEach((f) => {
-      payload[f] = f === "photo" ? values.photo : String(values[f] ?? "").trim();
-    });
+    changed
+      .filter((f) => f !== "major_id")
+      .forEach((f) => {
+        payload[f] = f === "photo" ? values.photo : String(values[f] ?? "").trim();
+      });
 
     setSaving(true);
     try {
-      await updateStudent(student.id, payload);
+      if (changed.includes("major_id")) {
+        await setEnrollmentMajor(student.enrollment_id, values.major_id);
+      }
+      if (Object.keys(payload).length > 0) {
+        await updateStudent(student.id, payload);
+      }
       onFixed(`Saved for ${student.name}. The list is checked again.`);
     } catch (e) {
       const errs = e.response?.data?.errors;
