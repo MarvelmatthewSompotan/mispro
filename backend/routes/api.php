@@ -104,6 +104,7 @@ Route::middleware(['auth:sanctum', 'lifetime', 'role:admin,registrar,head_regist
     Route::post('/ignore', [DataQualityController::class, 'ignore']);
     Route::delete('/ignore/{id}', [DataQualityController::class, 'unignore']);
     Route::post('/enrollments/{enrollmentId}/transferee', [DataQualityController::class, 'changeToTransferee']);
+    Route::post('/enrollments/{enrollmentId}/major', [DataQualityController::class, 'setMajor']);
 });
 
 Route::prefix('v1/sync')->middleware(['sync.key', 'throttle:60,1'])->group(function () {
