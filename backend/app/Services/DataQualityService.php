@@ -45,6 +45,9 @@ class DataQualityService
     /** Records of the same child at another level, per student db id (shown, not reported). */
     private array $linked = [];
 
+    /** Students with more than one confirmed registration in the scanned year and one semester. */
+    private array $sameYearRegistrations = [];
+
     /**
      * @return array{students: array, issues: array, ignored: array, summary: array}
      */
@@ -55,6 +58,7 @@ class DataQualityService
 
         $students = $this->activeStudents($schoolYearId);
         $this->loadRegistrationSpans();
+        $this->loadSameYearRegistrations($schoolYearId);
         $this->linked = [];
         $nikOwners = $this->ownersBy('nik');
         $nisnOwners = $this->ownersBy('nisn');
@@ -127,7 +131,7 @@ class DataQualityService
             'nisn_missing', 'nisn_placeholder', 'nisn_format', 'nisn_duplicate', 'kitas_missing',
             'major_missing', 'major_grade', 'status_transferee', 'age_grade', 'birth_date_missing',
             'name_placeholder', 'name_case', 'name_digits', 'photo_missing', 'country_missing', 'country_mismatch',
-            'possible_duplicate',
+            'possible_duplicate', 'registered_twice',
         ], true);
     }
 
@@ -311,6 +315,15 @@ class DataQualityService
         }
 
         // ---- Duplicates ---------------------------------------------------------------
+        foreach ($this->sameYearRegistrations[$s->id] ?? [] as $semester => $registrationIds) {
+            $add('registered_twice', 'duplicates', 'error', 'Registered twice in the same school year',
+                'This student has ' . count($registrationIds) . " confirmed registrations for semester {$semester} of this school year. "
+                . 'Usually a re-registration for next year was made with the current school year selected. '
+                . 'The Registration menu can only cancel the latest registration of a student, so ask the administrator to cancel the wrong one. '
+                . 'Until then the student is listed twice in the Logbook.',
+                implode(', ', $registrationIds), []);
+        }
+
         $twinKey = $this->twinKey($s->first_name, $s->last_name, $s->date_of_birth);
         $others = $this->otherRecords($s->id, $twins[$twinKey] ?? []);
         if ($twinKey && $others) {
@@ -447,6 +460,27 @@ class DataQualityService
     private function describeSpan(int $id): string
     {
         return implode(', ', array_map(fn ($r) => $r[1], $this->spans[$id] ?? []));
+    }
+
+    /** Confirmed registrations per student and semester of the school year, where there are several. */
+    private function loadSameYearRegistrations(int $schoolYearId): void
+    {
+        $this->sameYearRegistrations = [];
+        DB::table('enrollments as e')
+            ->join('application_forms as f', 'f.enrollment_id', '=', 'e.enrollment_id')
+            ->leftJoin('semesters as sem', 'sem.semester_id', '=', 'e.semester_id')
+            ->where('e.school_year_id', $schoolYearId)
+            ->where('f.status', 'Confirmed')
+            ->select('e.id', 'e.registration_id', 'e.semester_id', 'sem.number as semester_number')
+            ->orderBy('e.registration_date')
+            ->get()
+            ->groupBy(fn ($row) => $row->id . '|' . ($row->semester_number ?? $row->semester_id))
+            ->filter(fn ($rows) => $rows->count() > 1)
+            ->each(function ($rows) {
+                $first = $rows->first();
+                $this->sameYearRegistrations[$first->id][$first->semester_number ?? $first->semester_id] =
+                    $rows->pluck('registration_id')->all();
+            });
     }
 
     /** Registrations of every student record, by first year of the school year. */
