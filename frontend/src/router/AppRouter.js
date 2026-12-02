@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import useAuth from '../hooks/useAuth';
+import useDataQualityAccess from '../hooks/useDataQualityAccess';
 
 import LoginPage from '../components/Pages/Login/LoginPage.js';
 import Home from '../components/Pages/Home/Home.js';
@@ -23,6 +24,16 @@ import ProtectedRoute from './ProtectedRoute';
 const RegistrarAccess = ({ children }) => {
   const { isAdmin, isRegistrar } = useAuth();
   if (!isAdmin() && !isRegistrar()) {
+    return <Navigate to='/Home' replace />;
+  }
+  return children;
+};
+
+// Data Quality: only the accounts the backend allows (DATA_QUALITY_USERS).
+const DataQualityRoute = ({ children }) => {
+  const allowed = useDataQualityAccess();
+  if (allowed === null) return null;
+  if (!allowed) {
     return <Navigate to='/Home' replace />;
   }
   return children;
@@ -154,9 +165,9 @@ const appRoutes = [
     element: (
       <ProtectedRoute>
         <MainLayout>
-          <RegistrarAccess>
+          <DataQualityRoute>
             <DataQuality />
-          </RegistrarAccess>
+          </DataQualityRoute>
         </MainLayout>
       </ProtectedRoute>
     ),

@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import Icon from '../../Atoms/Icon/Icon';
 import useAuth from '../../../hooks/useAuth';
+import useDataQualityAccess from '../../../hooks/useDataQualityAccess';
 import homeIcon from '../../../assets/Home_icon.svg';
 import studentIcon from '../../../assets/Student-List_icon.svg';
 import logbookIcon from '../../../assets/Logbook_icon.svg';
@@ -26,12 +27,13 @@ const allMenus = [
 ];
 
 const SidebarMenu = ({ isOpen, onClose }) => {
-  const { isAdmin, isRegistrar } = useAuth();
+  const { isAdmin } = useAuth();
+  const canUseDataQuality = useDataQualityAccess();
   const asideRef = useRef(null);
 
   const filteredMenus = allMenus.filter((menu) => {
     if (menu.to === '/Data-Quality') {
-      return isAdmin() || isRegistrar();
+      return canUseDataQuality === true;
     }
     if (menu.to === '/Users') {
       return isAdmin();

@@ -99,7 +99,11 @@ Route::middleware(['auth:sanctum', 'lifetime', 'role:admin,registrar,head_regist
     Route::get('/analytics', [AnalyticsController::class, 'index']);
 });
 
-Route::middleware(['auth:sanctum', 'lifetime', 'role:admin,registrar,head_registrar'])->prefix('data-quality')->group(function () {
+// Tells the frontend whether to show the Data Quality menu (any signed-in user may ask).
+Route::middleware(['auth:sanctum', 'lifetime'])->get('/data-quality/access', [DataQualityController::class, 'access']);
+
+// Data Quality: only the usernames in DATA_QUALITY_USERS.
+Route::middleware(['auth:sanctum', 'lifetime', 'data_quality'])->prefix('data-quality')->group(function () {
     Route::get('/', [DataQualityController::class, 'index']);
     Route::post('/ignore', [DataQualityController::class, 'ignore']);
     Route::delete('/ignore/{id}', [DataQualityController::class, 'unignore']);

@@ -631,3 +631,5 @@ export const setEnrollmentMajor = (enrollmentId, majorId) =>
     method: 'POST',
     body: JSON.stringify({ major_id: majorId }),
   });
+
+export const getDataQualityAccess = () => apiFetch('/data-quality/access');
