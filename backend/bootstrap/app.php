@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'lifetime' => \App\Http\Middleware\CheckTokenLifetime::class,
             'cors' => \App\Http\Middleware\CorsMiddleware::class,
             'sync.key' => \App\Http\Middleware\VerifySyncApiKey::class,
+            'data_quality' => \App\Http\Middleware\DataQualityAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\SchoolYearHelper;
+use App\Http\Middleware\DataQualityAccess;
 use App\Models\ApplicationFormVersion;
 use App\Models\Enrollment;
 use App\Services\AuditTrailService;
@@ -24,6 +25,12 @@ class DataQualityController extends Controller
         private DataQualityService $dataQuality,
         private AuditTrailService $auditTrail,
     ) {
+    }
+
+    /** Whether the signed-in user may use Data Quality (to show or hide the menu). */
+    public function access(Request $request)
+    {
+        return response()->json(['allowed' => DataQualityAccess::allows($request->user())]);
     }
 
     public function index(Request $request)

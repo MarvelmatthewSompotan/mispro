@@ -39,6 +39,15 @@ return [
         'allow_local' => (bool) env('SYNC_ALLOW_LOCAL', false),
     ],
 
+    // Usernames allowed to open the Data Quality menu, comma separated. Everyone else,
+    // admins included, is refused.
+    'data_quality' => [
+        'users' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('DATA_QUALITY_USERS', 'Viktory Ganteng'))
+        ))),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
