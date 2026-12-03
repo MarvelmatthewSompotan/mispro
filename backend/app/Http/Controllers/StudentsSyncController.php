@@ -74,6 +74,9 @@ class StudentsSyncController extends Controller
                     ? 'https://student_portal.manadoindependent.sch.id/storage/' . ltrim($student->photo_path, '/')
                     : '',
                 'birth_date'    => $birthDateFormatted,
+                // Agama mentah (Kristen, Kristen Advent, Katolik, ...). MARS
+                // memakainya untuk membagi siswa ke guru RME per agama.
+                'religion'      => trim($student->religion ?? ''),
                 'class_id'      => 0,
                 'school_year'   => $schoolYearName,
                 'academic_year' => $gradeVal ? 'Grade ' . $gradeVal : '',
